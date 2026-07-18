@@ -1,0 +1,554 @@
+
+══════════════════════════════════════════════════════════════
+LLM 的终极极限与突破：从 50 个碎片到 1 个有机体（学术重构版）
+══════════════════════════════════════════════════════════════
+
+重构说明：删除了所有自定义命名标签。每个概念用其技术本质直接描述，不再赋予概括性名称。
+
+
+══════════════════════════════════════════════════════════════
+第一部分：函数本质 → 三个不可约原语
+══════════════════════════════════════════════════════════════
+
+LLM 的本质：
+
+    f: X → Y
+    X = 当前 token 序列
+    Y = 下一个 token 的概率分布
+    f = 因果注意力 + 固定深度前向传播 [1]
+
+三个不可约原语：
+
+  I.   X 域的受限性：模型以当前 token 序列为唯一输入，对自身的激活模式、
+      注意力分布、资源消耗、历史推理路径均无感知通道；外部世界状态也
+      不在输入空间中。
+
+  II.  Y 域的受限性：模型唯一输出是 logits → 采样 → token。不存在
+      第二输出通道表达置信度、标注信息来源、标记推理步骤中哪些断言是
+      推定的、哪些是已验证的。
+
+  III. f 的同质不变性：所有输入走完全相同的计算路径。
+      无论输入是简单算术还是复杂推理，层数固定、注意力头数固定、
+      FFN 宽度固定、计算量固定。
+
+共同根因：因果自回归 Transformer 将「被计算的内容」（语义、事实、推理步骤）
+和「关于计算本身的元数据」（置信度、步骤进度、来源追踪、资源消耗、注意力
+模式）全部编码在同一扁平序列空间中。权重矩阵同时承担事实存储和策略执行
+的双重角色；残差流中 token 嵌入同时承载数据载体和指令载体的双重语义 [2]。
+单次前向传播既执行推理步骤又输出下一个 token——「思考」和「产出」在
+计算图层面不可分割。由此，任何元操作（内省、纠错、调度、冲突仲裁）都
+不可能作为原语存在——它们在计算图中没有独立于残差流第二通道的载体。
+
+
+══════════════════════════════════════════════════════════════
+第二部分：50 个维度的原语映射
+══════════════════════════════════════════════════════════════
+
+■ 原语 I：X 域受限（14 项）
+
+  #07  跨会话记忆持久化         #20  自身架构感知
+  #09  风格/人设一致性          #21  上下文窗口监控
+  #16  Token 粒度控制           #23  安全边界协商
+  #25  量化/精度感知            #26  Prompt 脆弱性自感知
+  #29  词表扩展                #30  多轮梯度反馈
+  #33  安全边界开关            #35  温度敏感补偿
+  #41  时间感知                #46  推理时元学习固化
+
+■ 原语 II：Y 域受限（11 项）
+
+  #03  工具调用编排             #04  知识检索
+  #05  不确定性表达             #08  输出终止决策
+  #12  解码策略                #18  元认知（知识边界）
+  #24  幻觉自检                #39  按领域置信度校准
+  #40  代码自编译自检           #43  承诺/推迟决策
+  #45  可解释性按需输出
+
+■ 原语 III：f 同质不变（25 项）
+
+  #01  上下文管理     ✅ StateLM [3]   #02  计算预算
+  #06  自我纠错                   #10  激活参数调节
+  #11  注意力分布控制             #13  知识冲突仲裁
+  #14  多步规划执行追踪           #15  输出重复自检
+  #17  跨轮事实一致性             #19  指令/数据来源区分
+  #22  多模态注意力路由           #27  Embedding 层控制
+  #28  位置编码操纵              #31  失败模式识别
+  #32  资源感知生成              #34  语言切换控制
+  #36  OOD 检测                 #37  反事实推理分支
+  #38  数值精度自调节            #42  用户状态建模
+  #44  长文档跨段落一致性        #47  显式上下文刷新
+  #48  过度思考控制              #49  并行假设探索
+  #50  错误传播感知
+
+
+══════════════════════════════════════════════════════════════
+第三部分：冗余剔除
+══════════════════════════════════════════════════════════════
+
+判据：模型只需专注自身推理过程。分词器、词典、量化格式、安全策略、
+采样温度等属于外部基础设施或部署层的职责，不构成模型架构缺陷。
+
+剔除 9 项：#16 #23 #25 #26 #29 #33 #35 #41 #42
+
+剔除后：50 - 9 - 1（StateLM 已解决）= 40 项待解决。
+
+
+══════════════════════════════════════════════════════════════
+第四部分：互联互通 — 从 40 个碎片到 1 条回路
+══════════════════════════════════════════════════════════════
+
+40 项缺失能力不是彼此独立的子问题。它们是一个结构性缺陷的 40 种表面症状。
+
+缺陷：模型缺少一个每步更新、可读写、反馈进后续计算的自身状态向量。
+
+而这个状态向量缺失的原因是——原语 I/II/III 联合施加的限制：
+  - 它没有第二输入通道读自己的状态（原语 I）
+  - 它没有第二输出通道写状态更新（原语 II）
+  - 它没有条件分支来基于状态选择不同计算路径（原语 III）
+
+互联链条（一次复杂推理的自调控回路），其中每一步的输出驱动下一步的触发：
+
+  #18 置信度估计低 → #04 发起检索 → 检索结果注入上下文
+  → #13 参数知识与检索结果出现矛盾 → 采信检索，标记冲突源
+  → #45 回溯冲突 token 的注意力归因 → 定位到第 4 层 head7 将高注意力分配给了错误的前置 token
+  → #50 检测该错误沿残差流向下游 token 的级联影响范围
+  → #31 识别当前推理已进入循环模式 → 触发回退
+  → #06 丢弃错误 token 往后的 KV cache，从错误引入点重新采样
+  → #48 监测重采样后推理的收敛速度 → 判定已充分收敛
+  → #08 终止生成，输出最终答案
+
+链上任一环的输入来自上一环的输出——打断即全局失效。
+
+需要一个持久状态向量的原因：每一步产生的信息（置信度、冲突标记、注意力
+归因摘要、错误传播范围、循环检测信号、收敛判定）必须被存储，并在下一步
+作为额外输入参与计算。KV cache 做不到——它是扁平数值序列，不可寻址、
+不可回写、生成结束即销毁。
+
+该状态向量需要四个维度的子字段：
+
+  A. 认知子字段 —— 当前推理步的置信度估计、已知知识边界、不确定性的来源类别
+     （与训练中见过的分布相似 / 分布外 / 存在矛盾的证据）
+     对应 #05 #18 #39
+
+  B. 执行子字段 —— 任务进度（当前处于第几步推理、目标分解树中哪个节点）、
+     是否检测到循环模式、错误传播的 token 级影响范围
+     对应 #14 #31 #48 #50
+
+  C. 资源子字段 —— KV cache 占用率、剩余推理步数预算、是否接近上下文窗口上限
+     对应 #02 #10 #21 #32
+
+  D. 过程子字段 —— 最近 N 步的注意力分布摘要（用于循环检测和一致性检查）、
+     输出重复模式标记、已断言事实的简化 hash（用于跨步一致性校验）、
+     每条推理链的来源标记（参数知识 / 上下文提供 / 外部检索带回）
+     对应 #11 #15 #17 #19 #24 #40 #44
+
+全部子字段在每个前向传播后更新，在下一个前向传播开始时作为额外条件输入。
+
+#45 的特殊地位：
+
+  #45 不是"可选的增强功能"，也不是"冗余"——它是状态向量的感知层。
+
+  模型必须区分两件事：
+    A. "我这样回答是因为……" —— 这是一个自回归生成的叙事文本，
+       其因果链条是该模型被训练为对 prompt 中"解释你自己"类指令的
+       响应模式，而非对真实激活路径的追溯。
+    B. "token₄₂ 的生成中，第 4 层 head7 对 token₂₈ 的注意力权重异常高，
+       而 token₂₈ 是噪声源——该错误沿残差流在 token₅₆、token₇₈、token₁₀₃
+       处被进一步放大" —— 这是对真实注意力归因路径的忠实追溯，
+       其信息来源于对前向传播中记录的注意力矩阵的读取和聚合。
+
+  B 类型的信息不能在 token 输出空间中表达（那已经是叙事文本了）——它需要
+  一条独立于 token 输出的信息通道，注入状态向量的过程子字段。该通道在
+  训练时通过额外的预测头实现：一个并行于主 LM head 的小型网络，输入是
+  当前层的残差流，输出是对注意力归因摘要的预测。训练目标是最小化该预测
+  与真实注意力权重之间的 KL 散度。一旦预测足够忠实，模型就获得了对自身
+  注意力分布的近似内省通道——不需要架构暴露真正的前向传播中间激活值，
+  只需要模型在生成的同时预测"我刚才的注意力分配在了哪里"。
+
+  #45 与状态向量其他功能的耦合：
+    - #50（错误传播感知）—— 需要知道每个 token 的注意力来源，才能追踪
+      错误自引入点向下游的级联路径
+    - #06（自我纠错）—— 需要精确到 token 的错误定位（而非"整段重写"），
+      回退点由 attention attribution 识别的问题 token 决定
+    - #13（知识冲突仲裁）—— 需要区分"该 token 的注意力集中在参数记忆区域"
+      还是"集中在检索带回的上下文区域"
+    - #24（幻觉自检）—— 需要区分"从参数中检索"的激活模式和"从语言模型
+      先验中生成的流畅补全"的激活模式差异，这两者在注意力矩阵中的分布不同
+    - #31（失败模式识别）—— 需要检测注意力矩阵在多步之间是否形成固定回环
+      （对相同 token 子集反复分配高注意力 → 推理卡死）
+
+
+══════════════════════════════════════════════════════════════
+第五部分：突破方案 —— 推演
+══════════════════════════════════════════════════════════════
+
+核心命题：在数学上，如何让一个因果自回归 Transformer 在残差流之外获得
+一个可读写、每步更新、反馈进后续计算的持久状态向量？
+
+分三个层次：近期（不改架构，在外部寄生）、中期（架构内引入新组件）、
+远期（换范式）。
+
+
+──── 第一层：近期（1-3 年）—— 寄生在残差流上的持久状态 ────
+
+约束：不改变因果注意力 mask、不改变固定深度前向传播、不改变 token 输出
+通道。持久状态必须在已有组件上寄生实现。
+
+方案 A：额外的可学习 token 前缀
+
+  在每个推理步的 token 序列最前端，附加 K 个专门训练的可学习嵌入。
+  这些嵌入不产生用户可见的输出（在解码侧被屏蔽），但全程参与所有层的
+  因果注意力计算。它们在多步推理中持续存在，每一步的注意力结果会更新
+  这些前缀 token 在后续层中的残差流表示——由此隐式编码当前推理的置信度、
+  进度、一致性等信息。
+
+  训练时引入两个额外的预测头（均与主 LM head 并列，共享残差流输入）：
+  - 注意力归因预测头：一个小型前馈网络，预测每个输出 token 的注意力
+    摘要向量（每个注意力头的 top-k 贡献源 token），训练目标为 KL 散度 [5]
+    最小化（预测分布 vs 真实注意力分布）。
+  - 行动决策预测头：输出离散决策——{continue, rollback_N, invoke_tool, terminate}，
+    训练目标为交叉熵（标注数据来自教师模型推理过程 + 人工标注）。
+
+  训练方式：
+    1. SFT：教师模型的完整推理链 + 每步的"是否该回退/是否不确定/
+       是否该终止"人工标签
+    2. RL（GRPO [6][8] 或 PPO [7]）：奖励函数包含三项——
+       (a) 最终答案正确性
+       (b) 注意力归因预测的忠实度（负 KL 散度）
+       (c) rollback/terminate 决策的准确性（该回退时执行回退则 +1，
+           不该回退时正确继续则 +1）
+
+  关键突破：注意力归因预测头 [4]。它为模型提供了一条近似内省路径——模型
+  不需要拿到真实的前向传播中间激活，只需要在输出 token 时预测"我刚才
+  的注意力分配给了哪些 token"。预测忠实度越高，该通道越接近真正内省。
+
+  一旦归因预测可用，以下功能可逐层叠加：
+    - 循环检测：对比连续 N 步的预测注意力 map → 相似度超过阈值 → 标记 #31
+    - 冲突检测：预测注意力在两个语义矛盾的前置 token 间振荡 → 标记 #13
+    - 来源区分：预测注意力峰值落在检索带回的上下文区域 vs 模型自身参数
+      记忆的 token 区域 → 区分知识来源 → 标记 #19
+
+方案 B：推理引擎层面的 token 级回退
+
+  不改模型权重，只改推理引擎（inference runtime）的调度策略。
+
+  流程：
+    生成 token₁ ... token₅ → 行动决策头输出 (rollback, target=token₃, reason)
+    → 引擎丢弃 token₄ 和 token₅ 的 KV cache 条目（保留 token₁ 到 token₃）[10]
+    → 从 token₃ 位置重新采样，对原路径的 token₃ → token₄ → token₅ 施加
+      logit penalty [9]（抑制重复选择原路径）
+    → token₃' → token₄' → token₅' → ...
+
+  回退后的重采样仍是因果的（因果 mask 未改），但利用了"上一条路径失败"
+  的信息（penalty 信号），因此不是单纯的重复采样——它是有条件的重采样。
+
+方案 C：推理空间与输出空间的 token 级隔离
+
+  引入专用标记 token [THINK] 和 [OUTPUT] [11][12]，推理过程在 [THINK] 区间内完成——
+  该区间内模型可以回退、分支、在 [THINK] token 间做多次前向传播，每步
+  更新前缀 token 中的状态。用户不可见该区间的内容。
+
+  判定推理已收敛后，进入 [OUTPUT] 区间，一次性生成用户可见文本。在
+  [OUTPUT] 区间内，前缀 token 中的状态变为只读——防止在输出过程中因自我
+  修改导致的前后不一致。
+
+  可行性排序：A（只需训练额外 head）> B（需改推理引擎源码）> C（需重新训练
+  以支持 [THINK]/[OUTPUT] 区间切换的 token 分布）
+
+
+──── 第二层：中期（3-7 年）—— 架构内引入新组件 ────
+
+当不再拘泥于不动 Transformer 结构时，可以在层内部引入真正的架构变量。
+
+方案 D：在 Transformer 层中嵌入可逆模块 [13]
+
+  在标准 Transformer 层的输出端嵌入一个额外的判定模块。该模块不预测下一个
+  token——它输入当前残差流（含前缀 token 中的状态编码），输出一个标量：
+  P(undo | current_step)。当该概率超过阈值时，模块还输出 undoo_target
+  （回退到第几个 token）。
+
+  与方案 B 的本质区别：
+  - 方案 B：行动决策头输出文本标签 → 外部引擎解析标签 → 执行 KV cache
+    裁剪 → 重新采样。回退是引擎层面的 hack。
+  - 方案 D：判定模块的输出直接修改计算图——该层的输出不被送入下一层，
+    而是触发从指定 token 位置重新计算的内部信号。回退是架构的原生操作。
+
+  训练目标：最小化错误 token 未被撤销的漏报率 + 最小化正确 token 被误撤销
+  的误报率。这两个目标天然矛盾——过于激进的回退破坏生成流畅性，过于保守
+  的回退让错误级联——需要在奖励函数中加权平衡。
+
+方案 E：扩散生成替代自回归生成 [14][15][16]
+
+  将文本生成从自回归范式改为连续嵌入空间中的扩散范式：对目标嵌入序列
+  逐步加噪至各向同性高斯噪声（前向过程），然后训练模型从噪声中逐步去噪
+  恢复文本（反向过程）。
+
+  扩散生成天然支持的属性（自回归缺乏的）：
+    - 全局一致性：每个去噪步骤处理完整序列，不存在自回归中"当前 token
+      看不到未来 token"的信息瓶颈
+    - 可修正性：去噪步骤 N+1 可以修正步骤 N 引入的偏差——因为每一步输入
+      的都是完整序列，不是按位置因果掩码的片段
+    - 并行假设：可从多个独立噪声初始化，并行去噪后比较生成质量，选最优
+
+  当前瓶颈：扩散文本生成在 perplexity 和多样性上落后于自回归（约 2-3 个
+  perplexity 点差距），且多轮去噪的迭代次数（通常 100-1000 步）使推理延迟
+  远超自回归。但这两个差距正在以每年约 30% 的速度缩小 [16]。
+
+  持久状态向量在扩散生成中的角色：不负责回退（扩散天然全序列可修正），
+  而负责指导去噪方向。"该区域应更保守 / 该断言应更确定 / 此处与前文矛盾
+  需要调和"——这些指令在去噪的每一步作为条件嵌入，引导去噪网络在对应区域
+  做调整。
+
+方案 F：神经计算与符号验证的联合推理
+
+  主 Transformer 生成推理链。持久状态向量判断"当前子目标涉及严格逻辑推导
+  且我对该领域的置信度偏低"→ 将该子目标（形式化为逻辑表达式或代码片段）
+  发送至外部符号引擎（SMT solver [17] / 定理证明器 / 类型检查器 / 约束求解器）。
+  符号引擎返回精确结论 + 推导证明 + 真/假标记 [18]。该标记是"不可伪造的"——
+  Transformer 无法生成一个假装已验证但实际未验证的证明（符号引擎的返回
+  格式与自然语言在分布上可区分）。
+
+  持久状态向量读入验证结果后，将该子目标的置信度直接设为 1.0，后续推理
+  跳过该节点，不作为不确定性传播的起点。
+
+  直接覆盖 #40（代码自编译自检）、#13（冲突仲裁中确定性部分）、#43（推迟
+  决策中可被形式化验证的部分）。
+
+
+──── 第三层：远期（7-15 年）—— 异构子系统协同 ────
+
+当 Transformer 结构本身成为瓶颈时，架构拆分为可独立设计、由持久状态向量
+统一调度的四个异构子系统。
+
+子系统 1 —— 持久结构化记忆
+
+  替代 KV cache。不是扁平浮点数序列，而是一个可寻址的、带模式（schema）的
+  存储空间。包含以下可独立读写的条目类型：
+    - 当前任务树（目标 → 子目标 → 已完成步骤 + 置信度）
+    - 已断言命题集合（供跨步一致性校验用，可标记"已被后续推理推翻"）
+    - 活跃假设分支（每条分支的当前得分 + 竞争关系图）
+    - 已验证子结论（来源标记 + 验证方法 + 是否可跨任务复用）
+    - 资源消耗度量（实时更新，供推理步数预算决策用）
+
+  生成终止后不销毁。跨对话持久化——下次对话开始时，相关条目自动加载。
+
+子系统 2 —— 非自回归调度模块
+
+  输入：持久结构化记忆中当前状态的完整快照。
+  输出：从离散动作空间中选出的下一步指令。
+
+  动作空间：
+    - 继续（正常前向传播一步）
+    - 回退至 token_N（精确 token 级回退，非段落级）
+    - 调用子系统 3 中的符号验证器验证当前子目标
+    - 发起外部检索并注入子系统 1
+    - 分叉为 parallel_count 条并行推理路径（各走独立 KV cache 或等效状态），
+      探索结束后合并，基于得分选择最优路径
+    - 终止推理，将最终状态标记为"已完成"，触发输出生成
+    - 将当前成功的推理模式（步骤序列 + 调度决策序列）写入子系统 1 的长期
+      模式库，供未来相似任务复用
+
+  所有决策由持久状态向量的当前值驱动，没有硬编码阈值（如"置信度低于 0.7
+  则检索"）。阈值本身可以是可学习的参数或由调度模块在上下文中动态调整。
+
+子系统 3 —— 异构计算池
+
+  纯执行层，接收调度模块的指令，返回计算结果。不包含任何决策逻辑。
+
+  池内组件：
+    - Transformer blocks：可动态跳过的多层自注意力 + FFN，跳过的层数由
+      调度模块基于任务复杂度决定（简单任务 2 层 → 复杂推理 40 层）
+    - 符号推理器：SMT solver / 定理证明器 / 类型检查器，输入形式化命题，
+      输出精确结论 + 证明链
+    - 扩散去噪器：在嵌入空间中做全序列同步生成（用于需要全局一致性的
+      长文本生成）
+    - 检索器：BM25 [19] + 稠密向量检索 [20]，返回的结果以"来源标记"格式注入
+      子系统 1，供后续来源区分和冲突仲裁使用
+
+子系统 4 —— 激活路径追踪器
+
+  与子系统 3 的每一次前向传播并行运行。不参与生成——只记录。追踪内容：
+    - 每个输出 token 的注意力归因摘要（层 → 头 → 源 token → 权重）
+    - 每条推理步骤的知识来源类别（参数权重内检索 / 上下文窗口中提供 /
+      子系统 3 中符号验证器返回 / 外部检索注入）
+    - 错误引入点（当调度模块发出回退指令时，追踪器反向标记"从该 token
+      开始偏离，级联范围 [token_N, token_M]"）
+    - 注意力循环模式（连续 K 步对同一 token 子集分配 > 阈值 的高注意力）
+
+  输出格式是结构化数据，直接写入子系统 1 的对应条目。人类可读的自然语言
+  解释仅当需要时才从该结构化数据中翻译生成。
+
+四者之间的关系：
+
+  子系统 1 是记忆（存状态），子系统 2 是调度（读状态 → 选动作），子系统 3
+  是执行（按动作计算），子系统 4 是感知（追踪计算过程中的元信息并回写子系统 1）。
+
+  这不是"多 Agent 框架"。多 Agent 框架的本质是让多个无状态的 Transformer
+  实例通过 prompt 和 JSON schema 交换文本——它们各自仍是 f: X → Y，只是在
+  X 里多了几段 prompt。这里的每个子系统是架构原生的计算模态，彼此通过
+  持久状态向量交换结构化数据，不在 token 空间通信。
+
+
+══════════════════════════════════════════════════════════════
+第六部分：路线图
+══════════════════════════════════════════════════════════════
+
+近期（1-3 年）—— 在残差流上寄生持久状态：
+
+  1. 可学习前缀 token + 注意力归因预测头（方案 A）
+     提供近似内省通道，打通 #45
+  2. 推理引擎支持 token 级回退（方案 B）
+     提供有条件重采样，打通 #06/#31/#50
+  3. 推理空间与输出空间隔离（方案 C）
+     推理与输出解耦，打通 #48/#08/#04
+
+中期（3-7 年）—— 持久状态成为架构变量：
+
+  4. 层内可逆模块（方案 D）
+     回退从引擎 hack 转为架构原语
+  5. 符号验证协处理器（方案 F）
+     确定性推理获得不可伪造的验证通道
+  6. 扩散生成质量追平自回归（方案 E）
+     全序列可修正性天然覆盖 #44/#49/#37
+
+远期（7-15 年）—— 持久状态成为跨子系统调度中枢：
+
+  7. 四子系统协同架构落地
+     持久状态不再寄生于残差流——成为独立子系统，是所有其他子系统的
+     数据交换总线。"模型"和"Agent 框架"的边界消失——感知（子系统 4）、
+     记忆（子系统 1）、决策（子系统 2）、执行（子系统 3）是同一架构的
+     原生组件。因果自回归 Transformer 降格为子系统 3 中可替换的计算
+     组件之一。
+
+
+══════════════════════════════════════════════════════════════
+统计
+══════════════════════════════════════════════════════════════
+
+  原始维度：    50 项
+  冗余剔除：   - 9 项（外部基础设施职责）
+  已解决：     - 1 项（StateLM，上下文管理）
+  ─────────────────
+  待解决：     40 项
+  不可约原语：   3 个（X 域受限、Y 域受限、f 同质不变）
+  结构缺陷：     1 个（缺少可读写、每步更新、反馈进后续计算的持久状态向量）
+  方案层次：     3 层（寄生 / 架构变量 / 异构协同）
+  具体方案：     6 个（A → B → C → D → E → F）
+  远期架构：     4 个子系统协同（记忆 / 调度 / 执行 / 感知）
+
+══════════════════════════════════════════════════════════════
+参考文献
+══════════════════════════════════════════════════════════════
+
+[1]  Vaswani, A., Shazeer, N., Parmar, N., Uszkoreit, J., Jones, L., Gomez, A. N.,
+     Kaiser, L., & Polosukhin, I. (2017). "Attention Is All You Need."
+     Advances in Neural Information Processing Systems (NeurIPS) 2017.
+     arXiv:1706.03762. https://arxiv.org/abs/1706.03762
+
+[2]  Elhage, N., Nanda, N., Olsson, C., Henighan, T., Joseph, N., Mann, B.,
+     Askell, A., et al. (2021). "A Mathematical Framework for Transformer Circuits."
+     Anthropic, Transformer Circuits Thread, Dec 2021.
+     https://transformer-circuits.pub/2021/framework/
+
+[3]  "The Pensieve Paradigm: Stateful Language Models Mastering Their Own Context"
+     (StateLM). arXiv / ResearchGate.
+     https://www.researchgate.net/publication/400742387
+
+[4]  Abnar, S. & Zuidema, W. (2020). "Quantifying Attention Flow in Transformers."
+     Proceedings of the 58th Annual Meeting of the Association for Computational
+     Linguistics (ACL 2020), pp. 4190–4197.
+     https://aclanthology.org/2020.acl-main.385/
+
+[5]  Kullback, S. & Leibler, R. A. (1951). "On Information and Sufficiency."
+     The Annals of Mathematical Statistics, 22(1), 79–86.
+
+[6]  Shao, Z., Wang, P., Zhu, Q., Xu, R., Song, J., et al. (2024).
+     "DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open
+     Language Models." arXiv:2402.03300. https://arxiv.org/abs/2402.03300
+     —— 首次提出 GRPO (Group Relative Policy Optimization) 算法。
+
+[7]  Schulman, J., Wolski, F., Dhariwal, P., Radford, A., & Klimov, O. (2017).
+     "Proximal Policy Optimization Algorithms." arXiv:1707.06347.
+     https://arxiv.org/abs/1707.06347
+
+[8]  DeepSeek-AI, Guo, D., Yang, D., Zhang, H., Song, J., et al. (2025).
+     "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement
+     Learning." arXiv:2501.12948. https://arxiv.org/abs/2501.12948
+     —— GRPO 在大规模推理模型训练中的标志性应用。
+
+[9]  Li, X. L., Holtzman, A., Fried, D., Liang, P., Eisner, J., Hashimoto, T.,
+     Zettlemoyer, L., & Lewis, M. (2023). "Contrastive Decoding: Open-ended
+     Text Generation as Optimization." Proceedings of ACL 2023, pp. 12286–12312.
+     https://aclanthology.org/2023.acl-long.687/
+
+[10] Gupta, M. & Kumar, D. (2026). "Latent Phase-Shift Rollback: Inference-Time
+     Error Correction via Residual Stream Monitoring and KV-Cache Steering."
+     arXiv:2604.18567. https://arxiv.org/abs/2604.18567
+
+[11] Zelikman, E., Harik, G., Shao, Y., Jayasiri, V., Haber, N., & Goodman, N. D.
+     (2024). "Quiet-STaR: Language Models Can Teach Themselves to Think Before
+     Speaking." arXiv:2403.09629. https://arxiv.org/abs/2403.09629
+
+[12] Zelikman, E., Wu, Y., Mu, J., & Goodman, N. D. (2022). "STaR: Bootstrapping
+     Reasoning With Reasoning." arXiv:2203.14465.
+     https://arxiv.org/abs/2203.14465
+
+[13] Gomez, A. N., Ren, M., Urtasun, R., & Grosse, R. B. (2017).
+     "The Reversible Residual Network: Backpropagation Without Storing
+     Activations." Advances in Neural Information Processing Systems (NeurIPS) 2017.
+     arXiv:1707.04585. https://arxiv.org/abs/1707.04585
+
+[14] Sohl-Dickstein, J., Weiss, E., Maheswaranathan, N., & Ganguli, S. (2015).
+     "Deep Unsupervised Learning using Nonequilibrium Thermodynamics."
+     Proceedings of the 32nd International Conference on Machine Learning
+     (ICML 2015), pp. 2256–2265.
+     https://proceedings.mlr.press/v37/sohl-dickstein15.html
+
+[15] Li, X. L., Thickstun, J., Gulrajani, I., Liang, P., & Hashimoto, T. B.
+     (2022). "Diffusion-LM Improves Controllable Text Generation."
+     Advances in Neural Information Processing Systems (NeurIPS) 2022.
+     arXiv:2205.14217. https://arxiv.org/abs/2205.14217
+
+[16] Han, X., Kumar, S., & Tsvetkov, Y. (2023). "SSD-LM: Semi-autoregressive
+     Simplex-based Diffusion Language Model for Text Generation and Modular
+     Control." Proceedings of ACL 2023, pp. 11575–11596.
+     https://aclanthology.org/2023.acl-long.648/
+
+[17] De Moura, L. & Bjørner, N. (2008). "Z3: An Efficient SMT Solver."
+     Proceedings of the 14th International Conference on Tools and Algorithms
+     for the Construction and Analysis of Systems (TACAS 2008), pp. 337–340.
+     https://link.springer.com/chapter/10.1007/978-3-540-78800-3_24
+
+[18] Murphy, L., Yang, K., Sun, J., Li, Z., Anandkumar, A., & Si, X. (2024).
+     "Autoformalizing Euclidean Geometry." Proceedings of the 41st International
+     Conference on Machine Learning (ICML 2024), pp. 36847–36893.
+     https://proceedings.mlr.press/v235/murphy24a.html
+
+[19] Robertson, S. & Zaragoza, H. (2009). "The Probabilistic Relevance
+     Framework: BM25 and Beyond." Foundations and Trends in Information
+     Retrieval, 3(4), 333–389. DOI: 10.1561/1500000019
+
+[20] Karpukhin, V., Oğuz, B., Min, S., Lewis, P., Wu, L., Edunov, S.,
+     Chen, D., & Yih, W. (2020). "Dense Passage Retrieval for Open-Domain
+     Question Answering." Proceedings of EMNLP 2020.
+     arXiv:2004.04906. https://arxiv.org/abs/2004.04906
+
+[21] Wei, J., Wang, X., Schuurmans, D., Bosma, M., Ichter, B., Xia, F.,
+     Chi, E., Le, Q., & Zhou, D. (2022). "Chain-of-Thought Prompting
+     Elicits Reasoning in Large Language Models." Advances in Neural
+     Information Processing Systems (NeurIPS) 2022.
+     arXiv:2201.11903. https://arxiv.org/abs/2201.11903
+
+[22] Yao, S., Yu, D., Zhao, J., Shafran, I., Griffiths, T. L., Cao, Y.,
+     & Narasimhan, K. (2023). "Tree of Thoughts: Deliberate Problem Solving
+     with Large Language Models." Advances in Neural Information Processing
+     Systems (NeurIPS) 2023. arXiv:2305.10601.
+     https://arxiv.org/abs/2305.10601
+
+[23] Ouyang, L., Wu, J., Jiang, X., Almeida, D., Wainwright, C. L.,
+     Mishkin, P., et al. (2022). "Training language models to follow
+     instructions with human feedback." Advances in Neural Information
+     Processing Systems (NeurIPS) 2022. arXiv:2203.02155.
+     https://arxiv.org/abs/2203.02155
+
+══════════════════════════════════════════════════════════════
+（以上引用由 AI 检索核验，建议使用者逐条人工核实后用于正式引用。）
